@@ -5,13 +5,17 @@ destruction can collapse floor by floor. Lines marked **ASSUMPTION** are guesses
 
 ```
 pip install -r requirements.txt
-python -m osm_buildings.cli --bbox 40.0160 -105.2830 40.0195 -105.2770 --out out/
+python -m osm_buildings.cli --bbox 36.04103 -112.13122 36.07697 -112.08678 --out out/
 python -m pytest tests        # 8 tests, synthetic geometry, no network
 ```
 
-Sample area (**ASSUMPTION**, no area was given): about 300 × 400 m of downtown Boulder, CO
-(Pearl Street). It's a mix of 1 to 4 storey brick and concrete, small enough to iterate on.
-Swap `--bbox` for the real map area.
+Sample area (chosen by Justin): a 4 × 4 km square centred on the Grand Canyon Visitor
+Center, South Rim. The centre is 36.0590, -112.1090 (**ASSUMPTION**: from memory, good to
+about 100 m). The bbox (S W N E) is `36.04103 -112.13122 36.07697 -112.08678`. It covers
+Market Plaza, Yavapai Lodge, Mather Campground, park housing and the rim. Most of the
+historic village (El Tovar, Bright Angel Lodge) is just west of the box's edge. Expect
+mostly 1 to 2 storey pitched-roof buildings with few height tags, so heights will mostly
+come from the fallback rules.
 
 ## Pipeline
 
@@ -130,7 +134,6 @@ That is the raster-cache work's job; this pipeline only needs the corrected valu
 
 ## Open questions
 
-- Target map area? The Boulder bbox is a placeholder.
 - Projection: local tangent plane here. What SRID does the PostGIS raster cache use?
 - `cli.py --pg-dsn` assumes a `dem_1m` raster table. It needs the real name from the
   raster cache work.
