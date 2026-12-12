@@ -9,7 +9,7 @@ public class WEBuildings : ModuleRules
         PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
         PublicDependencyModuleNames.AddRange(new[] {
             "Core", "CoreUObject", "Engine", "Json", "JsonUtilities",
-            "Chaos", "ChaosSolverEngine", "GeometryCollectionEngine", "GeometryCore" });
+            "Chaos", "ChaosSolverEngine", "GeometryCollectionEngine", "GeometryCore", "FieldSystemEngine", "InputCore" });
         if (Target.bBuildEditor)
             PrivateDependencyModuleNames.AddRange(new[] { "UnrealEd", "AssetTools" });
     }
