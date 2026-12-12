@@ -12,7 +12,7 @@ import recognises.
 Requires: psql and gdal_translate on PATH.
 
 Example
-  export_tiles.py --grid boulder_sample --out ./out --method Cubic
+  export_tiles.py --grid grand_canyon --out ./out --method Cubic
 """
 import argparse
 import base64
