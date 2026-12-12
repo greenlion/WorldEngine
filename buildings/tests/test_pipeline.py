@@ -122,3 +122,72 @@ def test_cli_end_to_end(tmp_path):
     m = json.loads((tmp_path / "out" / "w7.json").read_text())
     assert m["height"]["source"] == "height" and m["pieces"] and m["edges"]
     assert (tmp_path / "out" / "w7.glb").exists()
+
+
+def _landscape(tmp_path, elev_fn, quads=200):
+    """1x1-tile synthetic export on the grand_canyon grid origin (UTM 12N), 1 m cells."""
+    from PIL import Image
+    z_base, z_span = 1000.0, 200.0
+    n = quads + 1
+    rr, cc = np.mgrid[0:n, 0:n]
+    elev = elev_fn(cc.astype(float), -rr.astype(float))           # (east, north) metres
+    v = np.round((elev - z_base) / z_span * 65535).astype(np.uint16)
+    d = tmp_path / "land"
+    d.mkdir()
+    Image.fromarray(v).save(d / "heightmap_x0_y0.png")
+    (d / "landscape.json").write_text(json.dumps({
+        "grid": "t", "srid": 32612, "tiles_x": 1, "tiles_y": 1, "origin_x": 398105, "origin_y": 3993077,
+        "z_base_m": z_base, "z_span_m": z_span, "tile_quads": quads, "tile_samples": n,
+        "landscape_scale": {"x": 100, "y": 100, "z": z_span * 100 / 512}}))
+    return d
+
+
+def _square_osm(proj, x0, y0, size, way_id=7):
+    pts = [(x0, y0), (x0 + size, y0), (x0 + size, y0 + size), (x0, y0 + size)]
+    nodes = [{"type": "node", "id": i + 1, "lon": proj.inv(x, y)[0], "lat": proj.inv(x, y)[1]}
+             for i, (x, y) in enumerate(pts)]
+    return {"elements": nodes + [{"type": "way", "id": way_id, "nodes": [1, 2, 3, 4, 1],
+                                  "tags": {"building": "yes", "height": "6"}}]}
+
+
+def test_grid_projection_roundtrip(tmp_path):
+    from osm_buildings.terrain import GridProjection, Landscape
+    land = Landscape.load(_landscape(tmp_path, lambda x, y: 1100 + 0 * x))
+    p = GridProjection(land)
+    lon, lat = p.inv(123.0, -45.0)
+    x, y = p.fwd(lon, lat)
+    assert abs(x - 123.0) < 1e-3 and abs(y + 45.0) < 1e-3
+    # grid NW vertex is E 398105 N 3993077 on UTM 12N, near the Grand Canyon visitor centre
+    lon0, lat0 = p.inv(0, 0)
+    assert -112.14 < lon0 < -112.12 and 36.07 < lat0 < 36.08
+
+
+def test_cli_landscape_places_building_on_terrain(tmp_path):
+    from osm_buildings import cli
+    from osm_buildings.terrain import GridProjection, Landscape
+    # terrain rises 0.1 m per metre east; a 10 m bump (roof in the surface model) under the footprint
+    def elev(x, y):
+        bump = ((x >= 100) & (x <= 120) & (y <= -80) & (y >= -100)) * 10.0
+        return 1050.0 + 0.1 * x + bump
+    d = _landscape(tmp_path, elev)
+    proj = GridProjection(Landscape.load(d))
+    src = tmp_path / "osm.json"
+    data = _square_osm(proj, 100.0, -100.0, 20.0)
+    off = _square_osm(proj, 500.0, -100.0, 20.0, way_id=8)          # off the 200 m grid: skipped
+    for e in off["elements"]:
+        if e["type"] == "node":
+            e["id"] += 100
+        else:
+            e["nodes"] = [n + 100 for n in e["nodes"]]
+    data["elements"] += off["elements"]
+    src.write_text(json.dumps(data))
+    cli.main(["--landscape", str(d), "--out", str(tmp_path / "out"), "--osm-json", str(src)])
+    area = json.loads((tmp_path / "out" / "area.json").read_text())
+    assert [b["osm_id"] for b in area["buildings"]] == ["w7"]
+    assert area["projection"]["type"] == "grid" and area["projection"]["srid"] == 32612
+    m = json.loads((tmp_path / "out" / "w7.json").read_text())
+    x, y, z = m["unreal_location_cm"]
+    assert abs(x - 11000) < 5 and abs(y - 9000) < 5                  # centroid (110 E, 90 S) in cm
+    # ground from the ring around the footprint (bump ignored): low percentile of 1050 + 0.1 * x
+    assert 1057.0 < m["ground_z_m"] < 1061.0
+    assert abs(z - (m["ground_z_m"] - 1000.0) * 100) < 0.2

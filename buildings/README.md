@@ -5,8 +5,11 @@ destruction can collapse floor by floor. Lines marked **ASSUMPTION** are guesses
 
 ```
 pip install -r requirements.txt
+# on the terrain grid (run db/scripts/sample_grand_canyon.sh first; it writes db/out/grand_canyon)
+python -m osm_buildings.cli --landscape ../db/out/grand_canyon --out out/grand_canyon
+# standalone, no terrain: local tangent plane, ground at z = 0
 python -m osm_buildings.cli --bbox 36.04103 -112.13122 36.07697 -112.08678 --out out/
-python -m pytest tests        # 8 tests, synthetic geometry, no network
+python -m pytest tests        # 10 tests, synthetic geometry, no network
 ```
 
 Sample area (chosen by Justin): a 4 × 4 km square centred on the Grand Canyon Visitor
@@ -21,8 +24,10 @@ come from the fallback rules.
 
 1. **Fetch** (`overpass.py`): Overpass query for `building` and `building:part` ways and
    multipolygon relations in the bbox, cached on disk.
-2. **Parse** (`parse.py`): nodes are projected to a local east/north tangent plane in metres
-   (**ASSUMPTION**; switch to the PostGIS cache's projected SRID once that is settled).
+2. **Parse** (`parse.py`): nodes are projected to east/north metres. With `--landscape`
+   (`terrain.py`) that is the terrain grid's UTM SRID, measured from the grid's north-west
+   vertex, so buildings share the Landscape's axes. Buildings whose centroid is off the grid
+   are skipped. Without it, a local tangent plane at the bbox centre.
    Multipolygons are assembled with holes. Outlines more than half covered by
    `building:part`s are dropped, following the Simple 3D Buildings convention.
 3. **Heights** (`heights.py`), in priority order: `height` / `building:height` (m, ft, or
@@ -127,14 +132,24 @@ tan(sun elevation) gives a height estimate.
 
 ASTER and Copernicus DEMs are surface models, so towns show up as 5 to 15 m bumps where
 buildings and trees are. The DEM value under a footprint is therefore roughly roof height.
-`cli.py --pg-dsn` takes the ground from a ring 3 to 15 m outside each footprint, using the
-10th percentile (**ASSUMPTION**). The terrain itself also needs those bumps flattened inside
+`cli.py --landscape` takes the ground from a ring 3 to 15 m outside each footprint, using the
+10th percentile (**ASSUMPTION**), read from the exported 16-bit heightmap tiles, so it is
+exactly the height the Unreal Landscape renders there. The terrain itself also needs those bumps flattened inside
 building footprints, blended to the surrounding ground, before the buildings are placed.
 That is the raster-cache work's job; this pipeline only needs the corrected value back.
 
+## Placement in Unreal
+
+Each manifest has `unreal_location_cm`: the footprint centroid at ground level in
+landscape-local centimetres, origin at the grid's north-west vertex, +X east, +Y south,
+Z = 0 at `z_base_m`. That is the frame the Landscape uses when it sits at X = Y = 0 with the
+Z location and scale from `landscape.json`, and the frame of the imagery pipeline's
+`trees.csv`. The glTF axes come into Unreal as +X east, +Y south, +Z up (checked in 5.9), so
+the importer only translates.
+
 ## Open questions
 
-- Projection: local tangent plane here. What SRID does the PostGIS raster cache use?
-- `cli.py --pg-dsn` assumes a `dem_1m` raster table. It needs the real name from the
-  raster cache work.
-- Unreal version? The code targets 5.3 or later.
+- The terrain is not yet flattened under footprints, so on the surface-model DEM a building
+  can sit a few metres below the bump the DEM puts where its roof is.
+- Tested on Unreal 5.9 (compile, import, Geometry Collection build). Collapse in play is not
+  tested yet.

@@ -8,7 +8,8 @@ For each <id>.json manifest:
   1. imports <id>.glb into /Game/WorldEngine/Buildings/<id>/ (one static mesh per piece node)
   2. calls WEBuildingLibrary.build_geometry_collection (C++ in Source/WEBuildings) to append every
      piece into one Geometry Collection asset, clustered building -> storey -> piece
-  3. spawns a GeometryCollectionActor at origin_local_m + ground_z_m and adds a
+  3. spawns a GeometryCollectionActor at unreal_location_cm (landscape-local, see
+     osm_buildings/terrain.py; put the Landscape at X = Y = 0) and adds a
      WEBuildingCollapseComponent pointing at the manifest
 """
 import json
@@ -48,8 +49,13 @@ def run(out_dir, limit=0):
         levels = [p["level"] for p in m["pieces"]]
         gc = unreal.WEBuildingLibrary.build_geometry_collection(
             ordered, levels, dest, f"GC_{m['osm_id']}", m["chaos"]["damage_threshold"])
-        x, y = m["origin_local_m"]
-        loc = unreal.Vector(x * 100.0, -y * 100.0, m["ground_z_m"] * 100.0)  # east->X, north->-Y (UE left-handed)
+        # Landscape-local cm (+X east, +Y south, Z = 0 at the grid's z_base), the same frame as the
+        # Landscape (placed at X = Y = 0) and trees.csv. Older manifests: origin_local_m + ground_z_m.
+        if "unreal_location_cm" in m:
+            loc = unreal.Vector(*m["unreal_location_cm"])
+        else:
+            x, y = m["origin_local_m"]
+            loc = unreal.Vector(x * 100.0, -y * 100.0, m["ground_z_m"] * 100.0)
         actor = subsys.spawn_actor_from_class(unreal.GeometryCollectionActor, loc)
         actor.set_actor_label(f"B_{m['osm_id']}")
         comp = actor.get_component_by_class(unreal.GeometryCollectionComponent)

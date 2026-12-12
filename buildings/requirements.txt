@@ -1,2 +1,4 @@
 numpy>=1.26
 shapely>=2.1   # needs constrained_delaunay_triangles
+pyproj>=3.6     # --landscape: project to the terrain grid's UTM SRID
+Pillow>=10      # --landscape: read the 16-bit heightmap tiles
