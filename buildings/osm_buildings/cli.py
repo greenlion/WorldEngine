@@ -17,7 +17,7 @@ from .structure import Params, build
 def ground_sampler(dsn: str | None):
     """Terrain height under a footprint. Without a DSN everything sits at z=0.
     With one, asks the PostGIS raster cache (table/column names are ASSUMPTIONS until the
-    raster-cache work settles them): lowest DEM value over the footprint."""
+    raster-cache work settles them): low percentile of the DEM in a ring around the footprint."""
     if not dsn:
         return lambda fp, proj: 0.0
     import psycopg  # optional dependency
@@ -25,11 +25,18 @@ def ground_sampler(dsn: str | None):
     conn = psycopg.connect(dsn)
 
     def sample(fp, proj):
-        ring = [proj.inv(x, y) for x, y in fp.polygon.exterior.coords]
-        wkt = "POLYGON((" + ",".join(f"{lo} {la}" for lo, la in ring) + "))"
+        # ASTER/Copernicus are surface models: buildings and trees show up as 5-15 m bumps, so
+        # the DEM under the footprint is roof height, not ground. Sample a ring 3-15 m outside
+        # the footprint instead and take a low percentile (ASSUMPTION: 10th) as the ground.
+        ring_poly = fp.polygon.buffer(15.0).difference(fp.polygon.buffer(3.0))
+        ring = [proj.inv(x, y) for x, y in ring_poly.exterior.coords]
+        holes = [[proj.inv(x, y) for x, y in r.coords] for r in ring_poly.interiors]
+        wkt = "POLYGON(" + ",".join("(" + ",".join(f"{lo} {la}" for lo, la in r) + ")"
+                                    for r in [ring, *holes]) + ")"
         row = conn.execute(
-            "SELECT min((ST_SummaryStats(ST_Clip(rast, g))).min) FROM dem_1m, "
-            "ST_Transform(ST_GeomFromText(%s, 4326), ST_SRID(rast)) g WHERE ST_Intersects(rast, g)",
+            "SELECT percentile_cont(0.1) WITHIN GROUP (ORDER BY (pv).val) FROM ("
+            " SELECT ST_PixelAsPoints(ST_Clip(rast, g)) pv FROM dem_1m,"
+            " ST_Transform(ST_GeomFromText(%s, 4326), ST_SRID(rast)) g WHERE ST_Intersects(rast, g)) s",
             (wkt,)).fetchone()
         return float(row[0]) if row and row[0] is not None else 0.0
     return sample

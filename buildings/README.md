@@ -119,6 +119,15 @@ imagery can replace this later.
 **Height correction:** where the source is `fallback:*`, shadow length in the imagery times
 tan(sun elevation) gives a height estimate.
 
+## Ground height under buildings
+
+ASTER and Copernicus DEMs are surface models, so towns show up as 5 to 15 m bumps where
+buildings and trees are. The DEM value under a footprint is therefore roughly roof height.
+`cli.py --pg-dsn` takes the ground from a ring 3 to 15 m outside each footprint, using the
+10th percentile (**ASSUMPTION**). The terrain itself also needs those bumps flattened inside
+building footprints, blended to the surrounding ground, before the buildings are placed.
+That is the raster-cache work's job; this pipeline only needs the corrected value back.
+
 ## Open questions
 
 - Target map area? The Boulder bbox is a placeholder.
