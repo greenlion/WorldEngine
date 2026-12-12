@@ -17,7 +17,10 @@ CAPACITY_PER_M2 = {"concrete": 2.0e6, "stone": 1.5e6, "brick": 8.0e5, "wood": 3.
                    "steel": 5.0e6, "metal": 3.0e6, "glass": 1.0e5}
 
 
-def to_dict(b: Building, lonlat: tuple[float, float], ground_z: float, glb_name: str) -> dict:
+def to_dict(b: Building, lonlat: tuple[float, float], ground_z: float, glb_name: str,
+            unreal_location_cm: list[float] | None = None) -> dict:
+    """unreal_location_cm: where the importer puts the building's origin (footprint centroid at
+    ground level), landscape-local cm, +X east, +Y south. See terrain.py."""
     mat = b.pieces[0].material if b.pieces else "concrete"
     s = MATERIAL_STRENGTH.get(mat, 1.0)
     pieces = []
@@ -36,6 +39,8 @@ def to_dict(b: Building, lonlat: tuple[float, float], ground_z: float, glb_name:
         "osm_id": b.osm_id, "glb": glb_name, "lonlat": lonlat,
         "origin_local_m": [round(b.origin_xy[0], 3), round(b.origin_xy[1], 3)],
         "ground_z_m": ground_z,
+        "unreal_location_cm": unreal_location_cm if unreal_location_cm is not None else
+            [round(b.origin_xy[0] * 100, 1), round(-b.origin_xy[1] * 100, 1), round(ground_z * 100, 1)],
         "tags": b.tags,
         "height": {"base": h.base, "wall_top": h.wall_top, "roof_height": h.roof_height,
                    "levels": h.levels, "level_height": round(h.level_height, 3),

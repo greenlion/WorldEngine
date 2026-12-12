@@ -1,12 +1,14 @@
 """Minimal binary glTF (.glb) writer: one node per structural piece, grouped per storey.
 
 Axis conversion: building-local (x=east, y=north, z=up, metres) -> glTF (x, y=up, z=-north).
-Unreal's glTF/Interchange importer converts glTF to Unreal's Z-up centimetres.
+Unreal's glTF/Interchange importer converts glTF to Unreal's Z-up centimetres; checked in UE 5.9:
+Unreal +X = east, +Y = south, +Z = up, the same axes as the Landscape, so no rotation is needed.
 
 Attributes per piece:
   NORMAL      flat per-triangle normals
   TEXCOORD_0  box-mapped, metres (walls: u along facade, v = height) -> tiling facade/roof materials
-  TEXCOORD_1  area-local XY in metres (east, north) -> orthophoto lookup for roofs/ground decals
+  TEXCOORD_1  area-local XY in metres (east, north; with --landscape, from the grid NW vertex,
+              so north is negative) -> orthophoto lookup for roofs/ground decals
 """
 from __future__ import annotations
 

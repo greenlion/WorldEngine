@@ -111,7 +111,19 @@ UGeometryCollection* UWEBuildingLibrary::BuildGeometryCollection(const TArray<US
 {
 #if WITH_EDITOR
     UPackage* Pkg = CreatePackage(*(PackagePath / AssetName));
-    UGeometryCollection* GCAsset = NewObject<UGeometryCollection>(Pkg, FName(*AssetName), RF_Public | RF_Standalone);
+    Pkg->FullyLoad();
+    // Re-running the import must reuse the existing asset: replacing it with NewObject leaves the old
+    // object's initialised render data to be destroyed by GC, which asserts in 5.9.
+    UGeometryCollection* GCAsset = FindObject<UGeometryCollection>(Pkg, *AssetName);
+    if (GCAsset)
+    {
+        GCAsset->Modify();
+        GCAsset->Reset();
+    }
+    else
+    {
+        GCAsset = NewObject<UGeometryCollection>(Pkg, FName(*AssetName), RF_Public | RF_Standalone | RF_Transactional);
+    }
     for (UStaticMesh* Mesh : PieceMeshes)
     {
         TArray<UMaterialInterface*> Mats;

@@ -56,7 +56,7 @@ class Piece:
 class Building:
     osm_id: str
     tags: dict
-    origin_xy: tuple[float, float]     # in the area's local projection
+    origin_xy: tuple[float, float]     # in the area's projection (east, north metres; see cli/terrain)
     heights: HeightInfo
     pieces: list[Piece]
     edges: list[dict]                  # {"a": i, "b": j, "kind": "side"|"bearing", "area": m2}

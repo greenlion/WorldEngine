@@ -6,10 +6,10 @@ public class WEBuildings : ModuleRules
 {
     public WEBuildings(ReadOnlyTargetRules Target) : base(Target)
     {
-        PCHUsageMode = PCHUsageMode.UseExplicitOrSharedPCHs;
+        PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
         PublicDependencyModuleNames.AddRange(new[] {
             "Core", "CoreUObject", "Engine", "Json", "JsonUtilities",
-            "Chaos", "ChaosSolverEngine", "GeometryCollectionEngine", "GeometryCore" });
+            "Chaos", "ChaosSolverEngine", "GeometryCollectionEngine", "GeometryCore", "FieldSystemEngine", "InputCore" });
         if (Target.bBuildEditor)
             PrivateDependencyModuleNames.AddRange(new[] { "UnrealEd", "AssetTools" });
     }
