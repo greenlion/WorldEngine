@@ -1,0 +1,2 @@
+numpy>=1.26
+shapely>=2.1   # needs constrained_delaunay_triangles
