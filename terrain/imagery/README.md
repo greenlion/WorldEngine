@@ -26,12 +26,13 @@ individual crowns; treat its tree output as density, not real trees.
 
 ```bash
 pip install -r requirements.txt
-# 1. imagery on a 1 m UTM grid (or --grid-from the 1 m DEM from the PostGIS cache)
-python fetch_imagery.py --bbox -105.295 39.995 -105.277 40.008 --out data/boulder
+# Project sample area: 4x4 km around the Grand Canyon Visitor Center (shared bbox).
+# 1. imagery on a 1 m UTM grid (prefer --grid-from the 1 m DEM from the PostGIS cache)
+python fetch_imagery.py --bbox -112.13122 36.04103 -112.08678 36.07697 --out data/grand_canyon
 # 2. trees first, so the canopy mask can drive the forest_floor layer
-python detect_trees.py data/boulder [--dem dem_1m.tif] [--chm chm_1m.tif]
+python detect_trees.py data/grand_canyon --type Conifer [--dem dem_1m.tif] [--chm chm_1m.tif]
 # 3. weightmaps
-python classify_landcover.py data/boulder [--dem dem_1m.tif]
+python classify_landcover.py data/grand_canyon [--dem dem_1m.tif]
 ```
 
 `--grid-from dem.tif` makes every output line up pixel for pixel with the
@@ -55,13 +56,21 @@ heightmap. `--dem` adds slope (steep → rock) and tree Z values.
 ## How it decides (assumptions, all tunable in code)
 
 * Vegetation = NDVI ramp 0.10–0.30. Sparse/dry vegetation is a grass/dirt mix.
-* Bare ground splits into rock (grey, rough, or slope > 30–45°) and dirt (reddish, smooth).
-* Water = green > NIR and dark, or Sentinel-2 MNDWI, or WorldCover water, or OSM water.
+* Bare ground is rock if any cue says so: grey/bluish colour, roughness at
+  5 m or 15 m, deep shadow, WorldCover bare, or slope > 30–45° (`--dem`).
+  Otherwise dirt (reddish, smooth). Red sandstone slopes can still land in
+  dirt until a DEM supplies slope.
+* Water = OSM water or WorldCover water patches ≥ 1 ha, plus imagery water
+  near those. Canyon shadows look exactly like water in imagery, so imagery
+  alone never creates water unless `--spectral-water` is set.
 * Roads come from OSM with widths per highway class (`osm.py`). Without OSM
   the imagery fallback is weak: asphalt often lands in dirt/rock.
-* Canopy = vegetated and darker or rougher than lawn; crowns by watershed.
+* Canopy = vegetated and darker or rougher than lawn, OR greener and darker
+  than the open ground within ~25 m (catches pinyon/juniper on bare soil,
+  NDVI only 0.2–0.35); crowns by watershed. Merged crowns over 14 m are split.
   Without lidar, tree height is a crown-width guess and Conifer/Broadleaf is
-  a NIR-brightness guess. A canopy height model (`--chm`, e.g. USGS 3DEP lidar
+  a NIR-brightness guess (relative within the area, so use `--type Conifer`
+  where everything is conifer, as at the Grand Canyon). A canopy height model (`--chm`, e.g. USGS 3DEP lidar
   DSM − DTM) fixes both. ASTER (30 m) cannot resolve tree height.
 * Roofs read as rock/dirt; the building meshes cover them.
 

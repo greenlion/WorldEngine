@@ -76,7 +76,9 @@ def features(d: str, grid: Grid, dem_path=None):
     f["redness"] = (r - b) / (r + b + eps)         # dirt/soil is redder than rock/concrete
     f["nir"] = n
     f["tex"] = local_std(f["bright"], 5)           # roughness at ~5 m
+    f["tex15"] = local_std(f["bright"], 15)        # cliffs/ledges: strong variance at ~15 m
     f["valid"] = ~np.isnan(r)
+    f["res"] = grid.res
     if os.path.exists(s2_p):
         sb, sg, sr, sn, s11, s12 = read(s2_p)
         f["mndwi"] = (sg - s11) / (sg + s11 + eps)  # water vs everything at 20 m
@@ -89,12 +91,12 @@ def features(d: str, grid: Grid, dem_path=None):
                 raise SystemExit("--dem must be on the same grid (use fetch_imagery --grid-from)")
             f["slope"] = slope_deg(s.read(1).astype(np.float32), grid.res)
     for k, v in f.items():
-        if isinstance(v, np.ndarray) and v.dtype.kind == "f":
+        if isinstance(v, np.ndarray) and v.dtype.kind == "f" and v.ndim:
             f[k] = np.nan_to_num(v)
     return f
 
 
-def classify(f, osm_masks=None, canopy=None):
+def classify(f, osm_masks=None, canopy=None, spectral_water=False):
     ndvi, bright = f["ndvi"], f["bright"]
     shape = ndvi.shape
     wc = f.get("wc", np.zeros(shape, np.uint8))
@@ -103,15 +105,36 @@ def classify(f, osm_masks=None, canopy=None):
     veg = ramp(ndvi, 0.10, 0.30)                    # any vegetation
     bare = 1 - veg
 
-    # Water: dark + green>NIR, or Sentinel MNDWI, or WorldCover water.
-    water = np.maximum(ramp(f["ndwi"], 0.0, 0.15) * ramp(bright, 0.45, 0.25),
-                       ramp(f.get("mndwi", zeros - 1), 0.1, 0.3))
-    water = np.maximum(water, (wc == WC_WATER) * 0.8)
-    water *= ramp(ndvi, 0.15, 0.0)                  # vegetated pixels are never water
+    # Water. Deep shadows (canyons, north faces) look exactly like water
+    # spectrally, so spectral water only counts near a known water body
+    # (WorldCover or OSM) unless spectral_water=True.
+    spectral = np.maximum(ramp(f["ndwi"], 0.0, 0.15) * ramp(bright, 0.45, 0.25),
+                          ramp(f.get("mndwi", zeros - 1), 0.1, 0.3))
+    spectral *= ramp(ndvi, 0.15, 0.0)               # vegetated pixels are never water
+    # WorldCover also mislabels canyon shadow as water; keep only patches >= 1 ha.
+    known = wc == WC_WATER
+    if known.any():
+        lab, n = ndimage.label(known)
+        big = np.zeros(n + 1, bool)
+        big[1:] = ndimage.sum(known, lab, range(1, n + 1)) >= 10000 / (f["res"] ** 2)
+        known = big[lab]
+    if osm_masks is not None:
+        known = known | (osm_masks[2] > 0.5)
+    if not spectral_water:
+        spectral *= ndimage.binary_dilation(known, iterations=30)
+    water = np.maximum(spectral, known * 0.8)
 
     # Rock vs dirt among bare pixels: rock is greyer, more textured, steeper.
-    rockiness = 0.45 * ramp(f["redness"], 0.12, 0.02) + 0.35 * ramp(f["tex"], 0.03, 0.08) \
-        + 0.20 * (wc == WC_BARE)
+    # Rock if ANY cue says so: grey/bluish (limestone, and shadowed faces lit
+    # by blue skylight), rough at 5 or 15 m (ledges, cliffs), WorldCover bare,
+    # or steep (--dem, the strongest cue). Reddish smooth ground stays dirt.
+    rockiness = np.maximum.reduce([
+        ramp(f["redness"], 0.06, -0.04),
+        ramp(f["tex"], 0.04, 0.09),
+        ramp(f["tex15"], 0.05, 0.11),
+        0.6 * (wc == WC_BARE),
+        ramp(bright, 0.18, 0.10),
+    ])
     if "slope" in f:
         rockiness = np.maximum(rockiness, ramp(f["slope"], 30, 45))
     rock = bare * np.clip(rockiness, 0, 1)
@@ -167,6 +190,8 @@ def main():
     ap.add_argument("--dem", help="1 m DEM on the same grid (adds slope -> rock)")
     ap.add_argument("--no-osm", action="store_true", help="skip Overpass roads/water")
     ap.add_argument("--canopy", help="canopy mask GeoTIFF from detect_trees.py (adds forest_floor)")
+    ap.add_argument("--spectral-water", action="store_true",
+                    help="allow water from imagery anywhere (off: shadows get mistaken for water)")
     ap.add_argument("--no-forest-floor", action="store_true", help="merge forest_floor into dirt")
     args = ap.parse_args()
 
@@ -192,7 +217,7 @@ def main():
     cpath = args.canopy or os.path.join(args.dir, "canopy.tif")
     if os.path.exists(cpath):
         canopy = read(cpath)[0] > 0
-    stack = classify(f, osm_masks, canopy)
+    stack = classify(f, osm_masks, canopy, args.spectral_water)
     layers = list(LAYERS)
     if args.no_forest_floor or canopy is None:
         stack[2] += stack[5]

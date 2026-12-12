@@ -45,11 +45,22 @@ def canopy_mask(f, chm=None, min_area_m2=4.0, res=1.0):
         m = chm > 2.0
     else:
         ndvi, bright = f["ndvi"], f["bright"]
+        # (a) absolute rule: green and dark/rough. Works for lush areas.
         rough = ramp(f["tex"], 0.02, 0.06)
         dark = ramp(bright, 0.40, 0.22)
         score = ramp(ndvi, 0.15, 0.35) * np.clip(0.6 * dark + 0.6 * rough, 0, 1)
-        score = ndimage.gaussian_filter(score, 1.0)
-        m = score > 0.45
+        m = ndimage.gaussian_filter(score, 1.0) > 0.45
+        # (b) relative rule: greener and darker than the local open ground
+        # (~25 m window). Catches juniper/pinyon on bare soil, where NDVI
+        # is only 0.2-0.35.
+        win = max(3, int(round(25 / res)))
+        bg_bright = ndimage.gaussian_filter(
+            ndimage.maximum_filter(ndimage.gaussian_filter(bright, 1.5), win), 8)
+        bg_ndvi = ndimage.gaussian_filter(
+            ndimage.minimum_filter(ndimage.gaussian_filter(ndvi, 1.5), win), 8)
+        rel = ramp(ndvi - bg_ndvi, 0.05, 0.15) * ramp(bright / (bg_bright + 1e-6), 0.78, 0.58)
+        rel *= ramp(bg_bright, 0.18, 0.28)  # inside big shadows NDVI is noise
+        m |= ndimage.gaussian_filter(rel, 0.8) > 0.35
         if "wc" in f:  # trust WorldCover "tree" to lower the bar a little
             m |= (score > 0.35) & (f["wc"] == 10)
     m = ndimage.binary_opening(m, iterations=1)
@@ -82,6 +93,8 @@ def main():
     ap.add_argument("dir")
     ap.add_argument("--dem", help="1 m DEM on the grid, for Z")
     ap.add_argument("--chm", help="canopy height model (m) on the grid; much better heights")
+    ap.add_argument("--type", help="give every tree this Type instead of the NIR guess "
+                    "(e.g. Conifer for pinyon-juniper / ponderosa country)")
     ap.add_argument("--seed", type=int, default=1)
     args = ap.parse_args()
 
@@ -126,7 +139,7 @@ def main():
             h = float(hmax[i])
         else:
             # Rough allometry: conifers taller for their crown width. Guess, replace with lidar.
-            h = float(np.clip((2.2 if conifer else 1.3) * diam + 1.5, 2, 40))
+            h = float(np.clip((1.6 * diam + 1.0) if conifer else (1.1 * diam + 1.5), 2, 40))
         x_m, y_m = (c + 0.5) * grid.res, (r + 0.5) * grid.res
         z_m = float(dem[r, c]) if dem is not None else 0.0
         easting, northing = grid.west + x_m, grid.north - y_m
@@ -134,7 +147,7 @@ def main():
             "Name": f"T{n_out:06d}", "X": round(x_m * 100, 1), "Y": round(y_m * 100, 1),
             "Z": round(z_m * 100, 1), "Yaw": round(float(rng.uniform(0, 360)), 1),
             "CrownDiameterM": round(float(diam), 2), "HeightM": round(h, 2),
-            "Type": "Conifer" if conifer else "Broadleaf",
+            "Type": args.type or ("Conifer" if conifer else "Broadleaf"),
         })
         feats.append({"type": "Feature", "geometry": {"type": "Point", "coordinates": [round(easting, 2), round(northing, 2)]},
                       "properties": {k: v for k, v in rows[-1].items() if k not in ("X", "Y", "Z")}})
