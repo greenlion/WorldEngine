@@ -12,7 +12,7 @@ db/
   sql/002_functions.sql     resampling, caching, heightmap encoding, Unreal parameters
   ingest/ingest.py          load files/URLs for a bbox (gdal_translate + raster2pgsql + psql)
   export/export_tiles.py    write heightmap_x{tx}_y{ty}.png/.r16, imagery_x{tx}_y{ty}.png, landscape.json
-  scripts/sample_boulder.sh end-to-end run on the sample area
+  scripts/sample_grand_canyon.sh  end-to-end run on the sample area
   docker-compose.yml        local PostGIS 16 / 3.4
 ```
 
@@ -22,7 +22,7 @@ db/
 cd db
 docker compose up -d            # or any PostgreSQL with PostGIS 3 + postgis_raster
 export PGHOST=localhost PGUSER=worldengine PGPASSWORD=worldengine PGDATABASE=worldengine
-./scripts/sample_boulder.sh     # ~2 minutes, writes out/boulder_sample/
+./scripts/sample_grand_canyon.sh   # ~2 minutes, writes out/grand_canyon/
 ```
 
 Needs `psql`, `raster2pgsql`, `gdal_translate`, `gdalinfo`, `gdaltransform` and Python 3 (stdlib only) on the
@@ -35,7 +35,7 @@ the cached data is the untouched original. It is split into 256×256 tiles and s
 indexing. Every source gets a row in `we.raster_source` with product name, date, and a `priority` used where
 products overlap. Re-ingesting the same file replaces its tiles and invalidates any cached 1 m tiles it touches.
 
-**Grid.** `we.create_grid(name, bbox)` lays out Unreal tiles on the local UTM zone. A tile has 2016×2016 quads
+**Grid.** `we.create_grid(name, bbox)` or `we.create_grid_centered(name, lon, lat, tiles_x, tiles_y)` lays out Unreal tiles on the local UTM zone. A tile has 2016×2016 quads
 (2017×2017 samples, the Epic-recommended 63 quads/section × 2×2 sections × 16×16 components). Neighbouring tiles
 share their edge row/column. `tx` grows east and `ty` grows south, matching Unreal +X/+Y.
 
@@ -61,7 +61,7 @@ PostGIS exposes GDAL's warp kernels. All of them are local kernels over the 30 m
 | `CubicSpline` | B-spline: smoothest, but *approximating*, so it rounds peaks and valleys by a metre or two | Rolling terrain where smoothness matters more than exact posts |
 | `Lanczos` | Sharpest, most ringing | Imagery; avoid for terrain |
 
-On the sample area all five give the same overall range within about 1 m (min 1636–1637 m, max 2135–2136 m).
+On a Boulder test tile all five gave the same overall range within about 1 m.
 `fit_grid_z` adds 10 m of headroom so Cubic/Lanczos overshoot does not clip.
 
 True thin-plate or regularised splines (GRASS `v.surf.rst`, SAGA) are not available inside PostGIS. If they are
@@ -74,7 +74,7 @@ needed later, run them on the cached native tiles and load the result back as an
   smooth; any detail you see below ~30 m in the game has to come from procedural noise or from imagery-driven
   displacement, not from the DEM.
 - **It is a surface model, not bare earth.** ASTER (and Copernicus) heights include buildings and tree canopy.
-  In the sample area the town and tree lines show as 5–15 m bumps. Before placing OSM buildings the footprints should
+  Buildings and tree stands show as bumps of several metres (very visible in Boulder, an earlier test area). Before placing OSM buildings the footprints should
   be flattened (for example, clip OSM footprints out and fill from the surrounding ground, or level to the footprint's
   minimum). This affects the destructible buildings work.
 - **Artifacts.** ASTER has stripe and pit artifacts and voids filled from other DEMs. Cubic interpolation turns
@@ -94,12 +94,17 @@ needed later, run them on the cached native tiles and load the result back as an
 | Copernicus GLO-30 | Tested, used as the sample DEM stand-in. Same 1 arcsecond grid as ASTER, public on AWS, generally more accurate | `--source copernicus` |
 | Sentinel-2 L2A true colour (`TCI.tif`) | Tested | `--files <COG URL>`; COGs are read remotely, only the bbox window is downloaded |
 
-## Sample area (a guess)
+## Sample area
 
-No target area has been chosen yet, so the sample is downtown Boulder, Colorado plus the Flatirons foothills:
-bbox `-105.31 39.997 -105.263 40.033`, UTM 13N (EPSG:32613), 2×2 tiles, about 4×4 km, elevations 1612–2136 m.
-Chosen because it mixes dense OSM buildings with steep terrain and has cloud-free Sentinel-2 imagery
-(2024-08-28, 0.7% cloud).
+The project sample area is a 4×4 km square centred on the Grand Canyon Visitor Center, South Rim
+(36.0590, −112.1090; WGS84 bbox S 36.04103, W −112.13122, N 36.07697, E −112.08678). The grid `grand_canyon` is
+built with `we.create_grid_centered`, so it is a 4032 m square (2×2 tiles) on UTM 12N (EPSG:32612) centred on the
+visitor centre, origin (north-west vertex) at E 398105, N 3993077. **This grid is the reference grid that the
+buildings and imagery pipelines align to.** Elevations run from about 1050 m in the canyon to 2200 m on the rim.
+Imagery is Sentinel-2 tile 12SUE, 2024-10-03 (0% cloud).
+
+On the canyon walls the 30 m DEM posts show through as a faint grid pattern with `Cubic`. `CubicSpline` hides it
+better at the cost of rounding the rim edge by a metre or two; try both on cliffs.
 
 ## Importing into Unreal
 

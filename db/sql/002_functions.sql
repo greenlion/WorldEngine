@@ -310,3 +310,32 @@ RETURNS jsonb LANGUAGE sql STABLE AS $$
         'height_step_cm', g.z_span_m * 100 / 65535)
     FROM we.terrain_grid g WHERE g.grid_id = p_grid_id;
 $$;
+
+-- Lay out tiles_x x tiles_y tiles centred on a lon/lat point, with the centre
+-- snapped to a whole metre. Preferred over create_grid when a square area
+-- around a landmark is wanted: a lon/lat box is slightly rotated in UTM, so
+-- create_grid can need an extra row and column of tiles.
+CREATE OR REPLACE FUNCTION we.create_grid_centered(
+    p_name       text,
+    p_lon        double precision,
+    p_lat        double precision,
+    p_tiles_x    integer DEFAULT 2,
+    p_tiles_y    integer DEFAULT 2,
+    p_tile_quads integer DEFAULT 2016,
+    p_srid       integer DEFAULT NULL,
+    p_cell_m     double precision DEFAULT 1.0)
+RETURNS integer LANGUAGE plpgsql AS $$
+DECLARE
+    v_srid integer := COALESCE(p_srid, we.utm_srid(p_lon, p_lat));
+    v_c    geometry := ST_Transform(ST_SetSRID(ST_MakePoint(p_lon, p_lat), 4326), v_srid);
+    v_tile double precision := p_tile_quads * p_cell_m;
+    v_id   integer;
+BEGIN
+    INSERT INTO we.terrain_grid (name, srid, origin_x, origin_y, tile_quads, cell_m, tiles_x, tiles_y)
+    VALUES (p_name, v_srid,
+            round(ST_X(v_c)) - p_tiles_x * v_tile / 2,
+            round(ST_Y(v_c)) + p_tiles_y * v_tile / 2,
+            p_tile_quads, p_cell_m, p_tiles_x, p_tiles_y)
+    RETURNING grid_id INTO v_id;
+    RETURN v_id;
+END $$;
