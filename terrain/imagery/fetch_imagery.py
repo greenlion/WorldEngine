@@ -9,6 +9,7 @@ Sources (all free, via Microsoft Planetary Computer, no account needed):
 
 Usage:
   python fetch_imagery.py --bbox -105.295 39.995 -105.277 40.008 --out data/boulder
+  python fetch_imagery.py --bbox -112.13122 36.04103 -112.08678 36.07697 --out data/grand_canyon
   python fetch_imagery.py --grid-from dem_1m.tif --out data/area   # match the DEM grid
 """
 from __future__ import annotations
@@ -25,7 +26,7 @@ import rasterio
 from rasterio.enums import Resampling
 from rasterio.vrt import WarpedVRT
 
-from grid import Grid, grid_from_bbox, grid_from_raster
+from grid import Grid, grid_from_bbox, grid_from_center, grid_from_raster
 
 STAC = "https://planetarycomputer.microsoft.com/api/stac/v1"
 os.environ.setdefault("GDAL_DISABLE_READDIR_ON_OPEN", "EMPTY_DIR")
@@ -129,14 +130,22 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     g = ap.add_mutually_exclusive_group(required=True)
     g.add_argument("--bbox", nargs=4, type=float, metavar=("W", "S", "E", "N"), help="lon/lat")
+    g.add_argument("--center", nargs=2, type=float, metavar=("LON", "LAT"),
+                   help="centre of a square area (use with --size)")
     g.add_argument("--grid-from", help="reference raster (e.g. the 1 m DEM) to copy the grid from")
+    ap.add_argument("--size", type=float, default=4000, help="square side in metres with --center")
     ap.add_argument("--res", type=float, default=1.0, help="metres per pixel with --bbox")
     ap.add_argument("--out", required=True)
     ap.add_argument("--no-naip", action="store_true")
     args = ap.parse_args()
 
     os.makedirs(args.out, exist_ok=True)
-    grid = grid_from_raster(args.grid_from) if args.grid_from else grid_from_bbox(*args.bbox, res=args.res)
+    if args.grid_from:
+        grid = grid_from_raster(args.grid_from)
+    elif args.center:
+        grid = grid_from_center(*args.center, args.size, res=args.res)
+    else:
+        grid = grid_from_bbox(*args.bbox, res=args.res)
     grid.save(os.path.join(args.out, "grid.json"))
     print(f"grid {grid.crs} {grid.width}x{grid.height} @ {grid.res} m")
     bbox = list(grid.lonlat_bbox())

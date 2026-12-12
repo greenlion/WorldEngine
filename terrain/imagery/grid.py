@@ -73,6 +73,17 @@ def grid_from_bbox(west, south, east, north, res=1.0) -> Grid:
     return Grid(f"EPSG:{epsg}", w, n, res, width, height)
 
 
+def grid_from_center(lon, lat, size_m, res=1.0) -> Grid:
+    """Square of size_m x size_m metres in the local UTM zone, centred on lon/lat."""
+    from rasterio.warp import transform as warp_transform
+    epsg = utm_epsg(lon, lat)
+    (x,), (y,) = warp_transform("EPSG:4326", f"EPSG:{epsg}", [lon], [lat])
+    n = int(round(size_m / res))
+    west = round((x - size_m / 2) / res) * res
+    north = round((y + size_m / 2) / res) * res
+    return Grid(f"EPSG:{epsg}", west, north, res, n, n)
+
+
 def grid_from_raster(path) -> Grid:
     with rasterio.open(path) as src:
         t = src.transform
