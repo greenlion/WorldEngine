@@ -1,0 +1,18 @@
+# Local PostGIS for the raster cache. Optional: any PostgreSQL 14+ with
+# PostGIS 3.x and postgis_raster works.
+services:
+  postgis:
+    image: postgis/postgis:16-3.4
+    environment:
+      POSTGRES_DB: worldengine
+      POSTGRES_USER: worldengine
+      POSTGRES_PASSWORD: worldengine   # local development only
+      # Let ST_AsGDALRaster / ST_AsPNG write PNG and GeoTIFF.
+      POSTGIS_GDAL_ENABLED_DRIVERS: "PNG GTiff"
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./sql:/docker-entrypoint-initdb.d:ro
+volumes:
+  pgdata:
